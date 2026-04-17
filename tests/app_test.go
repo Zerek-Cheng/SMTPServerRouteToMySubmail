@@ -29,4 +29,7 @@ func TestNewApplicationCreatesServer(t *testing.T) {
 	if instance.Server == nil {
 		t.Fatal("expected smtp server")
 	}
+	if !instance.Server.AllowInsecureAuth {
+		t.Fatal("expected insecure auth to be enabled for plain smtp")
+	}
 }

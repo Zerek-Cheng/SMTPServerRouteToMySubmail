@@ -17,6 +17,18 @@
 
 当前实现仅支持普通明文 SMTP，会话模型按传统 25 端口协议处理，不包含 TLS 与 STARTTLS。
 
+## SMTP 认证行为
+
+程序会公布并接受 `AUTH LOGIN` 与 `AUTH PLAIN` 两种认证机制。
+
+这里的认证是兼容型接入策略，目的是让依赖 SMTP 用户名与密码的旧客户端可以顺利建立会话。当前实现对用户名和密码一律接受，不做校验、不写入配置、不参与后续转发逻辑。
+
+这意味着：
+
+1. 任意 SMTP 账号与密码组合都可以完成登录
+2. 认证结果只用于兼容客户端行为
+3. 当前模式适合本地回环地址、内网环境或受控部署环境
+
 ## 项目构成
 
 ### 目录结构
@@ -84,7 +96,8 @@
 flowchart TD
     A["SMTP 客户端"] --> B["本地监听 127.0.0.1:6666"]
     B --> C["SMTP 会话处理"]
-    C --> D["采集 MAIL FROM / RCPT TO / DATA"]
+    C --> C1["可选 AUTH LOGIN / AUTH PLAIN"]
+    C1 --> D["采集 MAIL FROM / RCPT TO / DATA"]
     D --> E["RFC 822 与 MIME 解析"]
     E --> F["提取 Subject / Text / HTML / Attachments"]
     F --> G["构造 MySubMail multipart/form-data 请求"]

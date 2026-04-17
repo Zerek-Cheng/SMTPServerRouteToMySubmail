@@ -26,7 +26,7 @@ func New(cfg config.Config) (*Application, error) {
 	server.WriteTimeout = cfg.Server.WriteTimeout
 	server.MaxMessageBytes = cfg.Server.MaxMessageBytes
 	server.MaxRecipients = cfg.Server.MaxRecipients
-	server.AllowInsecureAuth = false
+	server.AllowInsecureAuth = true
 
 	return &Application{Server: server}, nil
 }
