@@ -1,0 +1,18 @@
+server:
+  listen: "127.0.0.1:6666"
+  hostname: "localhost"
+  read_timeout: 30s
+  write_timeout: 30s
+  max_message_bytes: 10485760
+  max_recipients: 100
+
+mysubmail:
+  api_base: "https://api-v4.mysubmail.com"
+  appid: "replace-with-appid"
+  appkey: "replace-with-appkey"
+  use_md5_signature: false
+  from: "sender@example.com"
+  from_name: "SMTP Router"
+
+logging:
+  level: "info"
