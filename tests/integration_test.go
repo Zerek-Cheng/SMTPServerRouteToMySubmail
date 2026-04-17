@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"crypto/tls"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -14,6 +15,7 @@ import (
 
 	gosmtp "github.com/emersion/go-smtp"
 
+	"smtpRouterToMysubmail/internal/app"
 	"smtpRouterToMysubmail/internal/config"
 	"smtpRouterToMysubmail/internal/mysubmail"
 	"smtpRouterToMysubmail/internal/smtpserver"
@@ -238,5 +240,159 @@ func TestSMTPToMySubMailMockWithPlainAuth(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("timeout waiting for MySubMail request")
+	}
+}
+
+func TestStartTLSExtensionDependsOnConfig(t *testing.T) {
+	enabled := config.Config{
+		Server: config.ServerConfig{
+			Listen:          "127.0.0.1:0",
+			Hostname:        "localhost",
+			EnableTLS:       false,
+			EnableSTARTTLS:  true,
+			ReadTimeout:     10 * time.Second,
+			WriteTimeout:    10 * time.Second,
+			MaxMessageBytes: 1024 * 1024,
+			MaxRecipients:   10,
+		},
+		MySubMail: config.MySubMailConfig{
+			APIBase:  "http://127.0.0.1:18080",
+			AppID:    "app-id",
+			AppKey:   "app-key",
+			From:     "sender@example.com",
+			FromName: "Router",
+		},
+	}
+
+	enabledApp, err := app.New(enabled)
+	if err != nil {
+		t.Fatalf("app.New enabled returned error: %v", err)
+	}
+	if err := enabledApp.Listen(); err != nil {
+		t.Fatalf("enabled app listen: %v", err)
+	}
+	defer enabledApp.Listener().Close()
+
+	enabledErr := make(chan error, 1)
+	go func() {
+		enabledErr <- enabledApp.Server.Serve(enabledApp.Listener())
+	}()
+	defer func() {
+		_ = enabledApp.Server.Close()
+		select {
+		case err := <-enabledErr:
+			if err != nil && !strings.Contains(err.Error(), "closed") {
+				t.Fatalf("enabled server returned error: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timeout waiting for enabled server shutdown")
+		}
+	}()
+
+	clientEnabled, err := gosmtp.Dial(enabledApp.Listener().Addr().String())
+	if err != nil {
+		t.Fatalf("dial enabled server: %v", err)
+	}
+	defer clientEnabled.Close()
+	if ok, _ := clientEnabled.Extension("STARTTLS"); !ok {
+		t.Fatal("expected STARTTLS extension when enabled")
+	}
+
+	disabled := enabled
+	disabled.Server.EnableSTARTTLS = false
+	disabledApp, err := app.New(disabled)
+	if err != nil {
+		t.Fatalf("app.New disabled returned error: %v", err)
+	}
+	if err := disabledApp.Listen(); err != nil {
+		t.Fatalf("disabled app listen: %v", err)
+	}
+	defer disabledApp.Listener().Close()
+
+	disabledErr := make(chan error, 1)
+	go func() {
+		disabledErr <- disabledApp.Server.Serve(disabledApp.Listener())
+	}()
+	defer func() {
+		_ = disabledApp.Server.Close()
+		select {
+		case err := <-disabledErr:
+			if err != nil && !strings.Contains(err.Error(), "closed") {
+				t.Fatalf("disabled server returned error: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timeout waiting for disabled server shutdown")
+		}
+	}()
+
+	clientDisabled, err := gosmtp.Dial(disabledApp.Listener().Addr().String())
+	if err != nil {
+		t.Fatalf("dial disabled server: %v", err)
+	}
+	defer clientDisabled.Close()
+	if ok, _ := clientDisabled.Extension("STARTTLS"); ok {
+		t.Fatal("expected STARTTLS extension to be absent when disabled")
+	}
+}
+
+func TestImplicitTLSEnabledByConfig(t *testing.T) {
+	cfg := config.Config{
+		Server: config.ServerConfig{
+			Listen:          "127.0.0.1:0",
+			Hostname:        "localhost",
+			EnableTLS:       true,
+			EnableSTARTTLS:  true,
+			ReadTimeout:     10 * time.Second,
+			WriteTimeout:    10 * time.Second,
+			MaxMessageBytes: 1024 * 1024,
+			MaxRecipients:   10,
+		},
+		MySubMail: config.MySubMailConfig{
+			APIBase:  "http://127.0.0.1:18080",
+			AppID:    "app-id",
+			AppKey:   "app-key",
+			From:     "sender@example.com",
+			FromName: "Router",
+		},
+	}
+
+	instance, err := app.New(cfg)
+	if err != nil {
+		t.Fatalf("app.New returned error: %v", err)
+	}
+	if err := instance.Listen(); err != nil {
+		t.Fatalf("instance.Listen returned error: %v", err)
+	}
+	defer instance.Listener().Close()
+
+	serverErr := make(chan error, 1)
+	go func() {
+		serverErr <- instance.Server.Serve(instance.Listener())
+	}()
+	defer func() {
+		_ = instance.Server.Close()
+		select {
+		case err := <-serverErr:
+			if err != nil && !strings.Contains(err.Error(), "closed") {
+				t.Fatalf("implicit tls server returned error: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timeout waiting for implicit tls server shutdown")
+		}
+	}()
+
+	conn, err := tls.Dial("tcp", instance.Listener().Addr().String(), &tls.Config{
+		InsecureSkipVerify: true,
+		ServerName:         "localhost",
+	})
+	if err != nil {
+		t.Fatalf("tls.Dial returned error: %v", err)
+	}
+	defer conn.Close()
+
+	client := gosmtp.NewClient(conn)
+	defer client.Close()
+	if ok, _ := client.Extension("STARTTLS"); ok {
+		t.Fatal("expected STARTTLS extension to be absent on implicit TLS listener")
 	}
 }

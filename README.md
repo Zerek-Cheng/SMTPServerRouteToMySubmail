@@ -15,7 +15,7 @@
 3. 解析 RFC 822 邮件正文与 MIME 附件
 4. 调用 MySubMail `mail/send.json` 接口完成发送
 
-当前实现仅支持普通明文 SMTP，会话模型按传统 25 端口协议处理，不包含 TLS 与 STARTTLS。
+当前实现默认以普通明文 SMTP 工作，会话模型按传统 25 端口协议处理。通过 `enable_starttls` 与 `enable_tls` 两个配置项可以决定是否额外兼容 `STARTTLS`，以及是否启用隐式 TLS 监听。
 
 ## SMTP 认证行为
 
@@ -28,6 +28,9 @@
 1. 任意 SMTP 账号与密码组合都可以完成登录
 2. 认证结果只用于兼容客户端行为
 3. 当前模式适合本地回环地址、内网环境或受控部署环境
+
+当 `enable_starttls: true` 时，客户端也可以先升级到 `STARTTLS`，再继续执行 `AUTH` 与投递流程。  
+当 `enable_tls: true` 时，连接建立后立即进入 TLS，会表现为隐式 TLS 监听。
 
 ## 项目构成
 
@@ -127,12 +130,41 @@ flowchart LR
 
 本地覆盖文件是 `config.local.yml`。如果该文件存在，程序会先读取 `config.yml`，再读取 `config.local.yml` 并覆盖同名字段。这个文件已经加入 Git 忽略，适合保存本地凭据。
 
+`enable_starttls` 用于决定是否向客户端宣布 `STARTTLS`。  
+`enable_tls` 用于决定是否在连接建立后立即进入 TLS。
+
+只要 `enable_starttls` 或 `enable_tls` 任一开启，程序都会在启动阶段准备一套本地 CA 与服务器证书，并据此构造 SMTP 服务器的 TLS 配置。
+
+证书文件会保存到运行目录下的 `./cert`：
+
+`./cert/ca.crt`  
+`./cert/ca.key`  
+`./cert/server.crt`  
+`./cert/server.key`
+
+其中 `server.crt` 由本地 CA 证书 `ca.crt` 签发。
+
+如果这些文件已经存在，程序会优先直接读取，不再重复生成。这样下一次启动时，证书内容可以保持稳定。
+
+组合关系如下：
+
+`enable_tls: false` 且 `enable_starttls: false`  
+纯明文 SMTP
+
+`enable_tls: false` 且 `enable_starttls: true`  
+明文连接后允许 `STARTTLS` 升级
+
+`enable_tls: true`  
+隐式 TLS 监听。此时连接已经位于 TLS 内部，客户端侧通常不会再看到 `STARTTLS` 扩展
+
 配置示例：
 
 ```yaml
 server:
   listen: "127.0.0.1:6666"
   hostname: "localhost"
+  enable_tls: false
+  enable_starttls: false
   read_timeout: 30s
   write_timeout: 30s
   max_message_bytes: 10485760

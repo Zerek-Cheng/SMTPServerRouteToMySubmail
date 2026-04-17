@@ -16,6 +16,8 @@ func TestLoadConfig(t *testing.T) {
 server:
   listen: "127.0.0.1:6666"
   hostname: "localhost"
+  enable_tls: false
+  enable_starttls: true
   read_timeout: 30s
   write_timeout: 45s
   max_message_bytes: 1048576
@@ -41,6 +43,12 @@ logging:
 	if cfg.Server.Listen != "127.0.0.1:6666" {
 		t.Fatalf("unexpected listen address: %s", cfg.Server.Listen)
 	}
+	if !cfg.Server.EnableSTARTTLS {
+		t.Fatal("expected enable_starttls to be true")
+	}
+	if cfg.Server.EnableTLS {
+		t.Fatal("expected enable_tls to default to false in test fixture")
+	}
 	if cfg.Server.ReadTimeout != 30*time.Second {
 		t.Fatalf("unexpected read timeout: %v", cfg.Server.ReadTimeout)
 	}
@@ -61,6 +69,8 @@ func TestLoadConfigAppliesLocalOverride(t *testing.T) {
 server:
   listen: "127.0.0.1:6666"
   hostname: "localhost"
+  enable_tls: false
+  enable_starttls: false
   read_timeout: 30s
   write_timeout: 45s
   max_message_bytes: 1048576
@@ -78,6 +88,8 @@ logging:
 	localContent := []byte(`
 server:
   listen: "127.0.0.1:7777"
+  enable_tls: true
+  enable_starttls: true
 mysubmail:
   appkey: "local-key"
 `)
@@ -95,6 +107,12 @@ mysubmail:
 	}
 	if cfg.Server.Listen != "127.0.0.1:7777" {
 		t.Fatalf("unexpected overridden listen address: %s", cfg.Server.Listen)
+	}
+	if !cfg.Server.EnableSTARTTLS {
+		t.Fatal("expected overridden enable_starttls to be true")
+	}
+	if !cfg.Server.EnableTLS {
+		t.Fatal("expected overridden enable_tls to be true")
 	}
 	if cfg.MySubMail.AppKey != "local-key" {
 		t.Fatalf("unexpected overridden appkey: %s", cfg.MySubMail.AppKey)

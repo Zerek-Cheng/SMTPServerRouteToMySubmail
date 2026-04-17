@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net"
 
@@ -13,8 +14,9 @@ import (
 )
 
 type Application struct {
-	Server   *gosmtp.Server
-	listener net.Listener
+	Server      *gosmtp.Server
+	listener    net.Listener
+	implicitTLS bool
 }
 
 func New(cfg config.Config) (*Application, error) {
@@ -27,14 +29,30 @@ func New(cfg config.Config) (*Application, error) {
 	server.MaxMessageBytes = cfg.Server.MaxMessageBytes
 	server.MaxRecipients = cfg.Server.MaxRecipients
 	server.AllowInsecureAuth = true
+	if cfg.Server.EnableSTARTTLS || cfg.Server.EnableTLS {
+		tlsConfig, err := buildServerTLSConfig(cfg.Server.Listen, cfg.Server.Hostname)
+		if err != nil {
+			return nil, err
+		}
+		server.TLSConfig = tlsConfig
+	}
 
-	return &Application{Server: server}, nil
+	return &Application{
+		Server:      server,
+		implicitTLS: cfg.Server.EnableTLS,
+	}, nil
 }
 
 func (a *Application) Listen() error {
 	listener, err := net.Listen("tcp", a.Server.Addr)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", a.Server.Addr, err)
+	}
+	if a.implicitTLS {
+		if a.Server.TLSConfig == nil {
+			return fmt.Errorf("tls is enabled but server tls config is nil")
+		}
+		listener = tls.NewListener(listener, a.Server.TLSConfig)
 	}
 	a.listener = listener
 	return nil

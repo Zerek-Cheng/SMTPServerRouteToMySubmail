@@ -19,6 +19,8 @@ type Config struct {
 type ServerConfig struct {
 	Listen          string        `yaml:"listen"`
 	Hostname        string        `yaml:"hostname"`
+	EnableTLS       bool          `yaml:"enable_tls"`
+	EnableSTARTTLS  bool          `yaml:"enable_starttls"`
 	ReadTimeout     time.Duration `yaml:"read_timeout"`
 	WriteTimeout    time.Duration `yaml:"write_timeout"`
 	MaxMessageBytes int64         `yaml:"max_message_bytes"`
